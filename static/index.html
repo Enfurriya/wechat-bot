@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WeChat Bot Panel</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+  background: #1a1a2e; color: #e0e0e0; min-height: 100vh;
+  display: flex; flex-direction: column;
+}
+header {
+  background: #16213e; padding: 12px 20px; display: flex;
+  align-items: center; justify-content: space-between; border-bottom: 1px solid #0f3460;
+}
+header h1 { font-size: 18px; font-weight: 600; }
+.header-right { display: flex; align-items: center; gap: 16px; }
+.status { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.dot.on { background: #00e676; box-shadow: 0 0 6px #00e676; }
+.dot.off { background: #ff5252; }
+.chat-label { color: #53d8fb; font-weight: 600; }
+
+.auto-toggle { display: flex; align-items: center; gap: 8px; }
+.auto-switch { position: relative; width: 52px; height: 28px; }
+.auto-switch input { opacity: 0; width: 0; height: 0; }
+.auto-slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0;
+               background: #444; border-radius: 28px; transition: 0.25s; }
+.auto-slider::before { content: ""; position: absolute; height: 20px; width: 20px;
+                       left: 4px; bottom: 4px; background: #fff; border-radius: 50%;
+                       transition: 0.25s; }
+.auto-switch input:checked + .auto-slider { background: #00e676; }
+.auto-switch input:checked + .auto-slider::before { transform: translateX(24px); }
+.auto-label { font-size: 13px; font-weight: 600; user-select: none; min-width: 62px; }
+.auto-label.off { color: #777; }
+.auto-label.on { color: #00e676; }
+
+/* Setup overlay */
+#setup-overlay {
+  position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+  background: rgba(0, 0, 0, 0.85); display: flex;
+  align-items: center; justify-content: center; z-index: 1000;
+}
+#setup-overlay.hidden { display: none; }
+#setup-card.scanning { border-color: #ffa726; }
+#contact-list-wrap {
+  max-height: 240px; overflow-y: auto; background: #0d0d1a;
+  border: 2px solid #2a2a4a; border-radius: 8px; margin-bottom: 16px;
+}
+#contact-list-wrap.loading { opacity: 0.5; pointer-events: none; }
+#contact-filter {
+  width: 100%; background: #0d0d1a; border: none;
+  border-bottom: 1px solid #2a2a4a; color: #fff;
+  padding: 9px 14px; font-size: 14px; font-family: inherit;
+  border-radius: 8px 8px 0 0;
+}
+#contact-filter:focus { outline: none; border-bottom-color: #53d8fb; }
+#contact-list { list-style: none; padding: 0; margin: 0; }
+#contact-list li {
+  padding: 9px 14px; cursor: pointer; font-size: 14px;
+  border-bottom: 1px solid #1a1a3e; transition: background 0.15s;
+  color: #c0c0d0;
+}
+#contact-list li:hover { background: #1a1a3e; }
+#contact-list li.selected {
+  background: #0f3460; color: #53d8fb; font-weight: 600;
+  border-left: 3px solid #53d8fb;
+}
+#contact-list li:last-child { border-bottom: none; }
+#contact-list .no-contacts {
+  padding: 20px 14px; text-align: center; color: #666; cursor: default;
+}
+#contact-list .no-contacts:hover { background: transparent; }
+#contact-selected {
+  background: #0f3460; border-radius: 8px; padding: 10px 14px;
+  margin-bottom: 16px; font-size: 14px; color: #53d8fb; font-weight: 600;
+  display: none;
+}
+#contact-selected .sel-label { color: #a0a0b0; font-weight: 400; font-size: 12px; }
+.btn-scan { background: #2a2a4a; color: #c0c0d0; width: 100%; margin-bottom: 12px; }
+.btn-scan:hover { background: #3a3a5a; }
+.setup-row { display: flex; gap: 10px; align-items: center; margin-bottom: 16px; }
+.setup-row label { margin-bottom: 0 !important; width: 60px; flex-shrink: 0; }
+.setup-row input { margin-bottom: 0 !important; }
+
+#setup-card {
+  background: #16213e; border: 2px solid #53d8fb; border-radius: 12px;
+  padding: 32px 36px; width: 420px; max-width: 90vw;
+  box-shadow: 0 0 24px rgba(83, 216, 251, 0.15);
+}
+#setup-card h2 { font-size: 22px; margin-bottom: 10px; color: #ffffff; }
+#setup-card p { font-size: 13px; color: #a0a0b0; margin-bottom: 24px; line-height: 1.6; }
+#setup-card label { display: block; font-size: 14px; color: #c0c0d0; margin-bottom: 8px; font-weight: 600; }
+#setup-card input {
+  width: 100%; background: #0d0d1a; border: 2px solid #2a2a4a; border-radius: 8px;
+  color: #ffffff; padding: 12px 16px; font-size: 16px; font-family: inherit;
+  margin-bottom: 20px; transition: border-color 0.2s;
+}
+#setup-card input:focus { outline: none; border-color: #53d8fb; }
+#setup-card .setup-error { color: #ff5252; font-size: 13px; margin-bottom: 12px; display: none; font-weight: 600; }
+#setup-card .setup-actions { display: flex; gap: 12px; }
+.btn { padding: 8px 20px; border: none; border-radius: 6px; cursor: pointer;
+       font-size: 14px; font-weight: 500; transition: opacity 0.15s; }
+.btn:hover { opacity: 0.85; }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-primary { background: #53d8fb; color: #1a1a2e; }
+.btn-danger { background: transparent; color: #ff5252; border: 1px solid #ff5252; }
+
+main { flex: 1; padding: 16px 20px; max-width: 780px; margin: 0 auto; width: 100%; }
+section { margin-bottom: 24px; }
+h2 { font-size: 15px; color: #a0a0b0; margin-bottom: 10px; font-weight: 500;
+     border-bottom: 1px solid #2a2a4a; padding-bottom: 6px; }
+
+#pending-list, #msg-log { display: flex; flex-direction: column; gap: 10px; }
+
+.card {
+  background: #16213e; border: 1px solid #0f3460; border-radius: 8px;
+  padding: 14px 16px; position: relative; transition: border-color 0.2s;
+}
+.card.new { border-color: #e94560; animation: fadein 0.3s ease; }
+@keyframes fadein { from { opacity: 0; transform: translateY(-8px); }
+                    to { opacity: 1; transform: translateY(0); } }
+.card .meta { display: flex; justify-content: space-between; font-size: 12px;
+              color: #7f8c8d; margin-bottom: 8px; }
+.card .sender { color: #e94560; font-weight: 600; }
+.card .msg-content { background: #1a1a2e; border-radius: 6px; padding: 10px 12px;
+                     font-size: 14px; line-height: 1.5; white-space: pre-wrap;
+                     word-break: break-word; margin-bottom: 10px; }
+
+.card .ai-section { background: #0f3460; border-radius: 6px; padding: 10px 12px;
+                    margin-top: 8px; }
+.card .ai-label { font-size: 11px; color: #53d8fb; margin-bottom: 4px; }
+.card .ai-text { font-size: 14px; color: #e0e0e0; white-space: pre-wrap;
+                 word-break: break-word; }
+
+.card .actions { display: flex; gap: 8px; margin-top: 10px; align-items: center; }
+.card .timer { font-size: 12px; color: #ffa726; margin-left: auto; min-width: 50px; text-align: right; }
+
+.btn-send { background: #00e676; color: #1a1a2e; }
+.btn-reject { background: #ff5252; color: #fff; }
+.btn-edit { background: #ffa726; color: #1a1a2e; }
+.btn-stop { background: #ff5252; color: #fff; font-size: 12px; padding: 4px 12px; }
+
+.edit-row { display: flex; gap: 8px; margin-top: 8px; }
+.edit-input { flex: 1; background: #1a1a2e; border: 1px solid #0f3460; border-radius: 5px;
+              color: #e0e0e0; padding: 8px 10px; font-size: 13px; font-family: inherit; }
+.edit-input:focus { outline: none; border-color: #53d8fb; }
+
+#manual-send { display: flex; gap: 8px; }
+#manual-text { flex: 1; background: #1a1a2e; border: 1px solid #0f3460; border-radius: 5px;
+               color: #e0e0e0; padding: 8px 10px; font-size: 13px; font-family: inherit; }
+#manual-text:focus { outline: none; border-color: #53d8fb; }
+
+.empty { text-align: center; color: #555; padding: 30px; font-size: 14px; }
+footer { text-align: center; padding: 12px; font-size: 11px; color: #444; }
+</style>
+</head>
+<body>
+
+<!-- ========== Setup Overlay ========== -->
+<div id="setup-overlay">
+  <div id="setup-card">
+    <h2>WeChat Bot - Setup</h2>
+    <p>选择要监听的联系人/群聊，点击"开始监听"后才会操控微信。<br>请确保微信已启动并登录。若列表为空请先确认微信窗口已打开。</p>
+      <button class="btn btn-scan" id="scan-btn">Scan Contacts</button>
+      <div id="contact-list-wrap">
+        <input id="contact-filter" type="text" placeholder="Filter contacts..." autocomplete="off" disabled>
+        <ul id="contact-list"><li class="no-contacts">Click "Scan Contacts" to load contacts...</li></ul>
+      </div>
+      <div id="contact-selected"><span class="sel-label">Selected: </span><span id="selected-name"></span></div>
+      <div class="setup-row" style="margin-bottom:16px">
+        <label style="width:auto">Or type name:</label>
+        <input id="manual-chat-input" type="text" placeholder="e.g. 文件传输助手" autocomplete="off" style="margin-bottom:0">
+      </div>
+      <div class="setup-error" id="setup-error"></div>
+      <div class="setup-actions">
+        <button class="btn btn-primary" id="setup-start-btn" style="width:100%; padding:12px; font-size:16px;">Start Monitoring</button>
+      </div>
+  </div>
+</div>
+
+<!-- ========== Main Header ========== -->
+<header>
+  <h1>WeChat Bot Panel</h1>
+  <div class="header-right">
+    <div class="auto-toggle" id="auto-toggle-box" style="display:none">
+      <span class="auto-label off" id="auto-label">Auto: OFF</span>
+      <label class="auto-switch">
+        <input type="checkbox" id="auto-checkbox" onchange="toggleAuto()">
+        <span class="auto-slider"></span>
+      </label>
+    </div>
+    <button class="btn btn-stop" id="stop-btn" style="display:none">Stop</button>
+    <div class="status">
+      <span class="dot" id="status-dot"></span>
+      <span id="status-text">waiting</span>
+      <span class="chat-label" id="chat-label"></span>
+    </div>
+  </div>
+</header>
+
+<!-- ========== Main Content ========== -->
+<main>
+  <section>
+    <h2>Pending Replies (<span id="pending-count">0</span>)</h2>
+    <div id="pending-list"><div class="empty">Waiting for messages...</div></div>
+  </section>
+
+  <section>
+    <h2>Manual Send</h2>
+    <div id="manual-send">
+      <input id="manual-text" type="text" placeholder="Type message and press Enter to send..." autocomplete="off">
+      <button class="btn btn-send" id="manual-btn">Send</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Message Log</h2>
+    <div id="msg-log"><div class="empty">No messages yet.</div></div>
+  </section>
+</main>
+
+<footer>localhost only - no external network access</footer>
+
+<script>
+(function() {
+  "use strict";
+
+  // =============== DOM refs ===============
+  var pendingList = document.getElementById("pending-list");
+  var pendingCount = document.getElementById("pending-count");
+  var msgLog = document.getElementById("msg-log");
+  var statusDot = document.getElementById("status-dot");
+  var statusText = document.getElementById("status-text");
+  var chatLabel = document.getElementById("chat-label");
+  var manualText = document.getElementById("manual-text");
+  var manualBtn = document.getElementById("manual-btn");
+  var setupOverlay = document.getElementById("setup-overlay");
+  var setupStartBtn = document.getElementById("setup-start-btn");
+  var setupError = document.getElementById("setup-error");
+  var scanBtn = document.getElementById("scan-btn");
+  var contactFilter = document.getElementById("contact-filter");
+  var contactList = document.getElementById("contact-list");
+  var contactSelected = document.getElementById("contact-selected");
+  var selectedName = document.getElementById("selected-name");
+  var manualChatInput = document.getElementById("manual-chat-input");
+  var setupCard = document.getElementById("setup-card");
+  var contactListWrap = document.getElementById("contact-list-wrap");
+  var autoToggleBox = document.getElementById("auto-toggle-box");
+  var stopBtn = document.getElementById("stop-btn");
+
+  var timers = {};
+  var autoMode = false;
+  var driverConnected = false;
+  var allContacts = [];
+  var chosenContact = "";
+
+  // =============== Helpers ===============
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+           .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function clearEmpty(el) {
+    var e = el.querySelector(".empty");
+    if (e) { e.remove(); }
+  }
+
+  function setEmpty(el, placeholder) {
+    if (el.children.length === 0) {
+      var div = document.createElement("div");
+      div.className = "empty";
+      div.textContent = placeholder;
+      el.appendChild(div);
+    }
+  }
+
+  function el(tag, attrs, children) {
+    var e = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function(k) {
+        if (k === "className") { e.className = attrs[k]; }
+        else if (k === "textContent") { e.textContent = attrs[k]; }
+        else if (k === "style") { Object.assign(e.style, attrs[k]); }
+        else if (k === "type") { e.setAttribute("type", attrs[k]); }
+        else if (k === "placeholder") { e.setAttribute("placeholder", attrs[k]); }
+        else if (k === "value") { e.value = attrs[k]; }
+        else { e.setAttribute(k, attrs[k]); }
+      });
+    }
+    if (children) {
+      children.forEach(function(c) {
+        if (typeof c === "string") { e.appendChild(document.createTextNode(c)); }
+        else if (c) { e.appendChild(c); }
+      });
+    }
+    return e;
+  }
+
+  function formatTime(ts) { return esc(ts); }
+
+  function setAutoLabel(on) {
+    var lbl = document.getElementById("auto-label");
+    if (on) {
+      lbl.textContent = "Auto: ON";
+      lbl.className = "auto-label on";
+    } else {
+      lbl.textContent = "Auto: OFF";
+      lbl.className = "auto-label off";
+    }
+  }
+
+  function toggleAuto() {
+    var cb = document.getElementById("auto-checkbox");
+    var enabled = cb.checked;
+    fetch("/api/toggle", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ enabled: enabled })
+    }).then(function(r) { return r.json(); }).then(function(data) {
+      autoMode = data.auto_mode;
+      cb.checked = autoMode;
+      setAutoLabel(autoMode);
+    }).catch(function() {
+      cb.checked = autoMode;
+      setAutoLabel(autoMode);
+    });
+  }
+
+  // =============== Setup ===============
+  function renderContactList() {
+    var filter = contactFilter.value.trim().toLowerCase();
+    contactList.innerHTML = "";
+
+    var filtered = allContacts;
+    if (filter) {
+      filtered = allContacts.filter(function(c) {
+        return c.name.toLowerCase().indexOf(filter) !== -1
+            || (c.automationId && c.automationId.toLowerCase().indexOf(filter) !== -1);
+      });
+    }
+    if (allContacts.length === 0) {
+      var li = document.createElement("li");
+      li.className = "no-contacts";
+      li.textContent = "No contacts found. Make sure WeChat is open and logged in.";
+      contactList.appendChild(li);
+      return;
+    }
+    if (filtered.length === 0) {
+      var li = document.createElement("li");
+      li.className = "no-contacts";
+      li.textContent = "No contacts match the filter.";
+      contactList.appendChild(li);
+      return;
+    }
+    filtered.forEach(function(c) {
+      var li = document.createElement("li");
+      li.textContent = c.name;
+      li.title = c.automationId || c.name;
+      if (c.name === chosenContact) { li.className = "selected"; }
+      li.onclick = function() {
+        var prev = contactList.querySelector(".selected");
+        if (prev) { prev.classList.remove("selected"); }
+        li.classList.add("selected");
+        chosenContact = c.name;
+        selectedName.textContent = c.name;
+        contactSelected.style.display = "block";
+        setupStartBtn.disabled = false;
+        setupError.style.display = "none";
+      };
+      contactList.appendChild(li);
+    });
+  }
+
+  function scanContacts() {
+    scanBtn.disabled = true;
+    scanBtn.textContent = "Scanning...";
+    setupCard.classList.add("scanning");
+    contactListWrap.classList.add("loading");
+    contactFilter.disabled = true;
+    contactList.innerHTML = '<li class="no-contacts">Scanning WeChat window...</li>';
+    setupError.style.display = "none";
+
+    fetch("/api/contacts").then(function(r) { return r.json(); }).then(function(data) {
+      scanBtn.disabled = false;
+      scanBtn.textContent = "Scan Contacts";
+      setupCard.classList.remove("scanning");
+      contactListWrap.classList.remove("loading");
+      contactFilter.disabled = false;
+
+      if (!data.ok) {
+        contactList.innerHTML = '<li class="no-contacts">Error: ' + esc(data.error || "unknown") + '</li>';
+        setupError.style.display = "block";
+        setupError.textContent = data.error || "Failed to scan contacts.";
+        return;
+      }
+      if (data.error) {
+        contactList.innerHTML = '<li class="no-contacts">' + esc(data.error) + '</li>';
+      }
+      allContacts = data.contacts || [];
+      chosenContact = "";
+      contactSelected.style.display = "none";
+      setupStartBtn.disabled = true;
+      renderContactList();
+    }).catch(function(err) {
+      scanBtn.disabled = false;
+      scanBtn.textContent = "Scan Contacts";
+      setupCard.classList.remove("scanning");
+      contactListWrap.classList.remove("loading");
+      contactFilter.disabled = false;
+      contactList.innerHTML = '<li class="no-contacts">Network error: ' + esc(err.message) + '</li>';
+      setupError.style.display = "block";
+      setupError.textContent = "Network error: " + err.message;
+    });
+  }
+
+  scanBtn.onclick = scanContacts;
+
+  contactFilter.oninput = function() {
+    renderContactList();
+  };
+
+  setupStartBtn.onclick = function() {
+    var chat = chosenContact || manualChatInput.value.trim();
+    if (!chat) {
+      setupError.style.display = "block";
+      setupError.textContent = "Please select a contact or type a name.";
+      return;
+    }
+    setupError.style.display = "none";
+    setupStartBtn.disabled = true;
+    setupStartBtn.textContent = "Starting...";
+
+    fetch("/api/start", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat: chat })
+    }).then(function(r) { return r.json(); }).then(function(data) {
+      if (data.ok) {
+        onDriverStarted(data);
+      } else {
+        setupError.style.display = "block";
+        setupError.textContent = data.error || "Failed to start.";
+        setupStartBtn.disabled = false;
+        setupStartBtn.textContent = "Start Monitoring";
+      }
+    }).catch(function(err) {
+      setupError.style.display = "block";
+      setupError.textContent = "Network error: " + err.message;
+      setupStartBtn.disabled = false;
+      setupStartBtn.textContent = "Start Monitoring";
+    });
+  };
+
+  function onDriverStarted(data) {
+    driverConnected = data.connected;
+    setupOverlay.classList.add("hidden");
+    chatLabel.textContent = data.chat ? "@" + esc(data.chat) : "";
+    autoToggleBox.style.display = "flex";
+    stopBtn.style.display = "inline-block";
+    setStatus(data.connected);
+
+    if (data.connected) {
+      statusText.textContent = "monitoring";
+    } else {
+      statusText.textContent = "WeChat not found";
+    }
+  }
+
+  stopBtn.onclick = function() {
+    stopBtn.disabled = true;
+    fetch("/api/stop", { method: "POST" }).then(function(r) { return r.json(); }).then(function() {
+      driverConnected = false;
+      chatLabel.textContent = "";
+      autoToggleBox.style.display = "none";
+      stopBtn.style.display = "none";
+      statusText.textContent = "stopped";
+      setStatus(false);
+      setupOverlay.classList.remove("hidden");
+      chosenContact = "";
+      contactSelected.style.display = "none";
+      contactFilter.value = "";
+      setupStartBtn.disabled = true;
+      setupStartBtn.textContent = "Start Monitoring";
+      renderContactList();
+      stopBtn.disabled = false;
+      // Re-scan contacts when returning to setup
+      scanContacts();
+    }).catch(function() {
+      stopBtn.disabled = false;
+    });
+  };
+
+  // =============== SSE ===============
+  var evtSource = null;
+  var retryTimer = null;
+
+  function connectSSE() {
+    if (evtSource) { evtSource.close(); }
+    evtSource = new EventSource("/api/stream");
+
+    evtSource.addEventListener("new_message", function(e) {
+      var data = JSON.parse(e.data);
+      addPending(data);
+    });
+
+    evtSource.addEventListener("generated", function(e) {
+      var data = JSON.parse(e.data);
+      updatePendingReply(data);
+    });
+
+    evtSource.addEventListener("status", function(e) {
+      var data = JSON.parse(e.data);
+      if (typeof data.auto_mode === "boolean") {
+        autoMode = data.auto_mode;
+        document.getElementById("auto-checkbox").checked = autoMode;
+        setAutoLabel(autoMode);
+      }
+      if (typeof data.connected === "boolean") {
+        driverConnected = data.connected;
+        setStatus(data.connected);
+      }
+      if (data.chat) {
+        chatLabel.textContent = "@" + esc(data.chat);
+      }
+    });
+
+    evtSource.addEventListener("approved", function(e) {
+      var data = JSON.parse(e.data);
+      removePending(data.id);
+      addLog(data, "approved");
+    });
+
+    evtSource.addEventListener("timeout", function(e) {
+      var data = JSON.parse(e.data);
+      removePending(data.id);
+      addLog(data, "timeout");
+    });
+
+    evtSource.addEventListener("rejected", function(e) {
+      var data = JSON.parse(e.data);
+      removePending(data.id);
+      addLog(data, "rejected");
+    });
+
+    evtSource.addEventListener("sent", function(e) {
+      var data = JSON.parse(e.data);
+      addLog(data, "sent");
+    });
+
+    evtSource.onopen = function() {
+      setStatus(driverConnected);
+      if (retryTimer) { clearTimeout(retryTimer); retryTimer = null; }
+    };
+
+    evtSource.onerror = function() {
+      setStatus(false);
+      evtSource.close();
+      if (!retryTimer) {
+        retryTimer = setTimeout(connectSSE, 3000);
+      }
+    };
+  }
+
+  function setStatus(on) {
+    statusDot.className = "dot " + (on ? "on" : "off");
+  }
+
+  // =============== Pending replies ===============
+  function addPending(data) {
+    clearEmpty(pendingList, "Waiting for messages...");
+    removePending(data.id);
+
+    var card = el("div", { className: "card new", "data-id": data.id });
+
+    var meta = el("div", { className: "meta" }, [
+      el("span", { className: "sender", textContent: esc(data.sender) }),
+      el("span", { textContent: formatTime(data.time) })
+    ]);
+    card.appendChild(meta);
+
+    card.appendChild(el("div", { className: "msg-content", textContent: data.content }));
+
+    var aiSection = el("div", { className: "ai-section", id: "ai-" + data.id });
+    var aiLabel = el("span", { className: "ai-label", textContent: "AI reply: " });
+    var aiText = el("span", { className: "ai-text", id: "ai-text-" + data.id, textContent: "" });
+    aiSection.appendChild(aiLabel);
+    aiSection.appendChild(aiText);
+    card.appendChild(aiSection);
+
+    if (autoMode && data.ai_reply) {
+      aiText.textContent = data.ai_reply;
+    } else {
+      aiSection.style.display = "none";
+    }
+
+    var actions = el("div", { className: "actions" });
+    var timerSpan = null;
+    var sendBtn = el("button", { className: "btn btn-send", textContent: "Send" });
+    var rejectBtn = el("button", { className: "btn btn-reject", textContent: "Skip" });
+    actions.appendChild(sendBtn);
+
+    if (autoMode) {
+      var editBtn = el("button", { className: "btn btn-edit", textContent: "Edit" });
+      actions.appendChild(editBtn);
+      timerSpan = el("span", { className: "timer" });
+
+      var editRow = el("div", { className: "edit-row", style: { display: "none" } });
+      var editInput = el("input", { type: "text", className: "edit-input", value: data.ai_reply || "" });
+      var confirmBtn = el("button", { className: "btn btn-send", textContent: "Confirm" });
+      var cancelBtn = el("button", { className: "btn btn-reject", textContent: "Cancel" });
+      editRow.appendChild(editInput);
+      editRow.appendChild(confirmBtn);
+      editRow.appendChild(cancelBtn);
+      card.appendChild(editRow);
+
+      editBtn.onclick = function() {
+        actions.style.display = "none";
+        editRow.style.display = "flex";
+        editInput.focus();
+      };
+      confirmBtn.onclick = function() { doAction(data.id, "modify", editInput.value); };
+      cancelBtn.onclick = function() {
+        actions.style.display = "flex";
+        editRow.style.display = "none";
+      };
+      editInput.onkeydown = function(ev) {
+        if (ev.key === "Enter") { doAction(data.id, "modify", editInput.value); }
+        if (ev.key === "Escape") { cancelBtn.click(); }
+      };
+    } else {
+      var genBtn = el("button", { className: "btn btn-edit", textContent: "Generate" });
+      actions.appendChild(genBtn);
+      genBtn.onclick = function() {
+        genBtn.disabled = true;
+        genBtn.textContent = "...";
+        fetch("/api/generate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id: data.id })
+        }).then(function(r) { return r.json(); }).then(function(resp) {
+          if (resp.ok && resp.ai_reply) {
+            aiText.textContent = resp.ai_reply;
+            aiSection.style.display = "block";
+            card.classList.add("new");
+          }
+          genBtn.remove();
+        }).catch(function() {
+          genBtn.disabled = false;
+          genBtn.textContent = "Generate";
+        });
+      };
+    }
+
+    actions.appendChild(rejectBtn);
+    if (timerSpan) { actions.appendChild(timerSpan); }
+    card.appendChild(actions);
+
+    if (pendingList.firstChild) {
+      pendingList.insertBefore(card, pendingList.firstChild);
+    } else {
+      pendingList.appendChild(card);
+    }
+
+    if (timerSpan && data.remaining != null) {
+      var remaining = data.remaining || 30;
+      timerSpan.textContent = remaining + "s";
+      if (timers[data.id]) { clearInterval(timers[data.id]); }
+      timers[data.id] = setInterval(function() {
+        remaining--;
+        if (remaining <= 0) {
+          timerSpan.textContent = "0s";
+          clearInterval(timers[data.id]);
+          delete timers[data.id];
+          card.querySelectorAll("button").forEach(function(b) { b.disabled = true; });
+        } else {
+          timerSpan.textContent = remaining + "s";
+        }
+      }, 1000);
+    }
+
+    updatePendingCount();
+
+    sendBtn.onclick = function() { doAction(data.id, "approve"); };
+    rejectBtn.onclick = function() { doAction(data.id, "reject"); };
+
+    fetch("/api/status").then(function(r) { return r.json(); }).then(function(s) {
+      if (s.chat) { chatLabel.textContent = "@" + esc(s.chat); }
+      if (typeof s.auto_mode === "boolean" && s.auto_mode !== autoMode) {
+        autoMode = s.auto_mode;
+        document.getElementById("auto-checkbox").checked = autoMode;
+        setAutoLabel(autoMode);
+      }
+    }).catch(function() {});
+  }
+
+  function updatePendingReply(data) {
+    var card = pendingList.querySelector('[data-id="' + esc(data.id) + '"]');
+    if (!card) { return; }
+    var aiText = document.getElementById("ai-text-" + esc(data.id));
+    var aiSection = document.getElementById("ai-" + esc(data.id));
+    if (aiText && data.ai_reply) { aiText.textContent = data.ai_reply; }
+    if (aiSection) { aiSection.style.display = "block"; }
+    if (card) { card.classList.add("new"); }
+  }
+
+  function removePending(rid) {
+    var card = pendingList.querySelector('[data-id="' + esc(rid) + '"]');
+    if (card) { card.remove(); }
+    if (timers[rid]) { clearInterval(timers[rid]); delete timers[rid]; }
+    updatePendingCount();
+    setEmpty(pendingList, "Waiting for messages...");
+  }
+
+  function updatePendingCount() {
+    pendingCount.textContent = pendingList.querySelectorAll(".card").length;
+  }
+
+  function doAction(rid, action, text) {
+    var body = JSON.stringify({ id: rid, action: action, text: text || "" });
+    fetch("/api/reply", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: body
+    }).catch(function() {});
+  }
+
+  // =============== Message log ===============
+  function addLog(data, status) {
+    clearEmpty(msgLog, "No messages yet.");
+
+    var card = el("div", { className: "card" });
+    var label = status === "approved" ? "Sent (approved)"
+              : status === "timeout" ? "Sent (auto)"
+              : status === "rejected" ? "Skipped"
+              : status === "sent" ? "Sent" : status;
+
+    var meta = el("div", { className: "meta" }, [
+      el("span", { className: "sender", textContent: esc(data.sender) }),
+      el("span", { textContent: esc(label) + " | " + esc(data.time) })
+    ]);
+    card.appendChild(meta);
+
+    card.appendChild(el("div", { className: "msg-content", textContent: data.content }));
+    card.appendChild(el("div", { className: "ai-section" }, [
+      el("span", { className: "ai-label", textContent: "Replied: " }),
+      el("span", { className: "ai-text", textContent: data.ai_reply || "" })
+    ]));
+
+    if (msgLog.firstChild) {
+      msgLog.insertBefore(card, msgLog.firstChild);
+    } else {
+      msgLog.appendChild(card);
+    }
+
+    while (msgLog.querySelectorAll(".card").length > 50) {
+      var last = msgLog.lastElementChild;
+      if (last && last.className === "card") { last.remove(); }
+    }
+  }
+
+  // =============== Manual send ===============
+  function doManualSend() {
+    var text = manualText.value.trim();
+    if (!text) { return; }
+    manualBtn.disabled = true;
+    fetch("/api/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: text })
+    }).then(function(r) { return r.json(); }).then(function(data) {
+      if (data.ok) { manualText.value = ""; }
+    }).catch(function() {})
+    .finally(function() { manualBtn.disabled = false; });
+  }
+
+  manualBtn.onclick = doManualSend;
+  manualText.onkeydown = function(ev) {
+    if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); doManualSend(); }
+  };
+
+  // =============== Init ===============
+  connectSSE();
+  scanContacts();
+  fetch("/api/status").then(function(r) { return r.json(); }).then(function(s) {
+    if (s.connected && s.chat) {
+      // Driver already running (e.g. page refresh while driver active)
+      onDriverStarted(s);
+    }
+    if (typeof s.auto_mode === "boolean") {
+      autoMode = s.auto_mode;
+      document.getElementById("auto-checkbox").checked = autoMode;
+      setAutoLabel(autoMode);
+    }
+  }).catch(function() {});
+})();
+</script>
+</body>
+</html>

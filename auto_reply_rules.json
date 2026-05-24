@@ -1,0 +1,22 @@
+{
+  "rules": [
+    {
+      "pattern": "在吗",
+      "reply": "在的，有什么可以帮你？",
+      "match_type": "contains",
+      "enabled": true
+    },
+    {
+      "pattern": "你好",
+      "reply": "你好！",
+      "match_type": "starts_with",
+      "enabled": false
+    },
+    {
+      "pattern": "收到|OK",
+      "reply": "好的👌",
+      "match_type": "exact",
+      "enabled": false
+    }
+  ]
+}
